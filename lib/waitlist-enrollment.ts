@@ -18,7 +18,11 @@ export async function enrollFromWaitlist(branchId: number, body: Enrollment) {
     const [group] = await tx.select({ id: groups.id }).from(groups)
       .where(and(eq(groups.id, body.groupId), eq(groups.branchId, branchId)));
     if (!group) throw new ScopeError("Групу не знайдено", 404);
-    const source = body.entry ?? entry;
+    // Власник телефону в заявці не бачить і шле його порожнім — тоді беремо
+    // збережений.
+    const source = body.entry
+      ? { ...body.entry, parentPhone: body.entry.parentPhone || entry.parentPhone }
+      : entry;
     const [child] = await tx.insert(children).values({
       branchId, groupId: group.id, fullName: source.childName,
       birthDate: source.childBirthDate, status: "active", enrolledAt: body.enrolledAt,

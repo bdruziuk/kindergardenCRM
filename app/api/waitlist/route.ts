@@ -15,7 +15,12 @@ import { ScopeError, resolveScope, scopeFailure } from "@/lib/scope";
 /** A stored month is the first of that month; the API speaks "YYYY-MM". */
 const toMonthStart = (month: string | null) => (month ? `${month}-01` : null);
 
-async function snapshot(BRANCH_ID: number): Promise<WaitlistSnapshot> {
+/** `hidePhones` — для власника: телефонів батьків він не бачить, і сервер їх
+ *  йому не віддає. */
+async function snapshot(
+  BRANCH_ID: number,
+  hidePhones = false,
+): Promise<WaitlistSnapshot> {
   const db = getDb();
   const [rows, groupRows, categoryRows] = await Promise.all([
     db
@@ -72,7 +77,7 @@ async function snapshot(BRANCH_ID: number): Promise<WaitlistSnapshot> {
       childBirthDate: row.childBirthDate,
       ageLabel: ageLabel(row.childBirthDate),
       parentName: row.parentName,
-      parentPhone: row.parentPhone,
+      parentPhone: hidePhones ? "" : row.parentPhone,
       parentEmail: row.parentEmail ?? "",
       preferredGroupId: row.preferredGroupId,
       preferredGroupName: row.preferredGroupName ?? "",
@@ -84,15 +89,16 @@ async function snapshot(BRANCH_ID: number): Promise<WaitlistSnapshot> {
     groups: groupRows,
     categories: categoryRows,
     summary: { ...summary, total: rows.length },
+    phonesHidden: hidePhones,
   };
 }
 
 export async function GET(request: Request) {
   try {
-    const { branchId } = await resolveScope(
+    const { branchId, isOwner } = await resolveScope(
       new URL(request.url).searchParams.get("branch"),
     );
-    return Response.json(await snapshot(branchId));
+    return Response.json(await snapshot(branchId, isOwner));
   } catch (error) {
     return scopeFailure(error) ?? Response.json(
       { error: error instanceof Error ? error.message : "PostgreSQL error" },
@@ -103,7 +109,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const { branchId } = await resolveScope(
+    const { branchId, isOwner } = await resolveScope(
       new URL(request.url).searchParams.get("branch"),
       { write: true },
     );
@@ -114,9 +120,18 @@ export async function POST(request: Request) {
     const db = getDb();
     const body = parsed.data;
 
+    // Телефон обов’язковий. Без нього можна лише правити наявну заявку
+    // власнику: він номера не бачить, тож лишається збережений.
+    const phoneMissing =
+      (body.kind === "add" && !body.parentPhone) ||
+      (body.kind === "update" && !isOwner && !body.parentPhone) ||
+      (body.kind === "enroll" && body.entry && !isOwner && !body.entry.parentPhone);
+    if (phoneMissing)
+      return Response.json({ error: "Вкажіть телефон" }, { status: 400 });
+
     if (body.kind === "enroll") {
       await enrollFromWaitlist(branchId, body);
-      return Response.json(await snapshot(branchId));
+      return Response.json(await snapshot(branchId, isOwner));
     }
     if ((body.kind === "add" || body.kind === "update") && body.preferredGroupId) {
       const [group] = await db.select({ id: groups.id }).from(groups)
@@ -167,14 +182,17 @@ export async function POST(request: Request) {
         childName: body.childName,
         childBirthDate: body.childBirthDate,
         parentName: body.parentName,
-        parentPhone: body.parentPhone,
+        // Порожній номер від власника — «не змінювати»: він його не бачить.
+        ...(body.parentPhone ? { parentPhone: body.parentPhone } : {}),
         parentEmail: body.parentEmail || null,
         preferredGroupId: body.preferredGroupId,
         desiredFrom: toMonthStart(body.desiredFrom),
         note: body.note || null,
       };
       if (body.kind === "add") {
-        await db.insert(waitlist).values({ branchId, ...values });
+        await db
+          .insert(waitlist)
+          .values({ branchId, ...values, parentPhone: body.parentPhone });
       } else {
         await db
           .update(waitlist)
@@ -183,7 +201,7 @@ export async function POST(request: Request) {
       }
     }
 
-    return Response.json(await snapshot(branchId));
+    return Response.json(await snapshot(branchId, isOwner));
   } catch (error) {
     return scopeFailure(error) ?? Response.json(
       { error: error instanceof Error ? error.message : "PostgreSQL error" },

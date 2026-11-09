@@ -965,3 +965,4 @@ body:has(.actor-bar) .overlay{top:var(--actor-bar-h)}
 .password-actions .password-mail:disabled{opacity:.5;cursor:default}
 .password-actions .account-save{flex:none}
 @media(max-width:720px){.password-inputs{grid-template-columns:1fr}.password-actions .password-mail{flex:1 1 100%;text-align:left}.password-actions .account-save{flex:1}}
+.phones-hidden-note{display:block;margin:0 0 4px;font-size:9px;line-height:1.45;color:var(--muted)}

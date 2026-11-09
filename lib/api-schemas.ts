@@ -100,6 +100,9 @@ export type BirthdayCalendarDto = {
 // ---------------------------------------------------------------- kindergarten
 
 export const relativeInput = z.object({
+  /** Наявний родич; без нього — новий. Потрібен, щоб правка власника, який
+   *  телефонів не бачить, не стерла їх. */
+  id: id.optional(),
   name: z.string().trim().min(1),
   note: z.string().trim().default("Родич"),
   phone: z.string().trim().default(""),
@@ -433,7 +436,9 @@ const waitlistEntry = {
   childName: z.string().trim().min(1, "Вкажіть ім’я дитини").max(120),
   childBirthDate: day.nullable().default(null),
   parentName: z.string().trim().min(1, "Вкажіть ім’я контактної особи").max(120),
-  parentPhone: z.string().trim().min(1, "Вкажіть телефон").max(40),
+  /** Обов’язковий; порожнім приходить лише від власника, який телефону не
+   *  бачить, — тоді лишається збережений. Перевіряє маршрут. */
+  parentPhone: z.string().trim().max(40).default(""),
   parentEmail: z.string().trim().max(120, "Пошта задовга — до 120 символів").default(""),
   /** null = no preference */
   preferredGroupId: id.nullable().default(null),
@@ -512,7 +517,14 @@ export type GroupDto = {
   staff: GroupStaffDto[];
 };
 
-export type RelativeDto = { name: string; note: string; phone: string };
+export type RelativeDto = {
+  /** Є в наявних родичів; у щойно доданих у формі — ще ні. */
+  id?: number;
+  name: string;
+  note: string;
+  /** Порожній, коли телефони приховано від того, хто дивиться. */
+  phone: string;
+};
 
 export type ChildDto = {
   id: number;
@@ -544,6 +556,8 @@ export type KindergartenSnapshot = {
   /** Базова місячна плата філії — те, що форма нової дитини має підставляти
    *  за замовчуванням замість якогось узятого зі стелі числа. */
   monthlyFee: number;
+  /** Власник телефонів батьків не бачить — сервер їх і не віддає. */
+  phonesHidden: boolean;
 };
 
 export type PaymentMethod = (typeof paymentMethodValues)[number];
@@ -860,6 +874,8 @@ export type WaitlistSnapshot = {
   /** Від найстарших дітей до наймолодших — у такому ж порядку йде й черга. */
   categories: AgeCategoryDto[];
   summary: Record<WaitlistStatus, number> & { total: number };
+  /** Власник телефонів батьків не бачить — сервер їх і не віддає. */
+  phonesHidden: boolean;
   error?: string;
 };
 

@@ -46,7 +46,14 @@ const hasLeftEarlier = (
   monthStarted: string,
 ) => status === "left" && (leftAt === null || leftAt < monthStarted);
 
-async function snapshot(BRANCH_ID: number): Promise<KindergartenSnapshot> {
+/**
+ * `hidePhones` — для власника: телефони батьків він не бачить, і сервер їх
+ * йому не віддає взагалі, а не лише ховає на сторінці.
+ */
+async function snapshot(
+  BRANCH_ID: number,
+  hidePhones = false,
+): Promise<KindergartenSnapshot> {
   const db = getDb();
   const fee = await branchFee(BRANCH_ID);
   const monthStarted = monthStart(currentMonth());
@@ -113,6 +120,7 @@ async function snapshot(BRANCH_ID: number): Promise<KindergartenSnapshot> {
 
   return {
     monthlyFee: fee,
+    phonesHidden: hidePhones,
     staff: staffRows,
     groups: groupRows.map((group) => ({
       ...group,
@@ -146,9 +154,10 @@ async function snapshot(BRANCH_ID: number): Promise<KindergartenSnapshot> {
       relatives: relativeRows
         .filter((r) => r.childId === child.id)
         .map((r) => ({
+          id: r.id,
           name: r.fullName,
           note: r.relation,
-          phone: r.phone ?? "—",
+          phone: hidePhones ? "" : (r.phone ?? "—"),
         })),
     })),
   };
@@ -199,10 +208,10 @@ const relativeValues = (input: ChildInput["relatives"], childId: number) =>
 
 export async function GET(request: Request) {
   try {
-    const { branchId } = await resolveScope(
+    const { branchId, isOwner } = await resolveScope(
       new URL(request.url).searchParams.get("branch"),
     );
-    return Response.json(await snapshot(branchId));
+    return Response.json(await snapshot(branchId, isOwner));
   } catch (error) {
     return scopeFailure(error) ?? Response.json(
       { error: error instanceof Error ? error.message : "PostgreSQL error" },
@@ -213,7 +222,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const { branchId: BRANCH_ID, canManageBranch } = await resolveScope(
+    const { branchId: BRANCH_ID, canManageBranch, isOwner } = await resolveScope(
       new URL(request.url).searchParams.get("branch"),
       { write: true },
     );
@@ -342,13 +351,27 @@ export async function POST(request: Request) {
           .returning({ id: children.id });
         // Родичів змінюємо лише після успішного оновлення дитини своєї філії.
         if (!updated) throw new ScopeError("Дитину не знайдено", 404);
+        // Власник телефонів не бачить і шле їх порожніми: наявним родичам
+        // лишаємо збережений номер, новим — той, що він сам вписав.
+        const before = isOwner
+          ? await tx
+              .select({ id: relatives.id, phone: relatives.phone })
+              .from(relatives)
+              .where(eq(relatives.childId, childId))
+          : [];
         await tx.delete(relatives).where(eq(relatives.childId, childId));
-        const kin = relativeValues(body.child.relatives, childId);
+        const kin = relativeValues(body.child.relatives, childId).map(
+          (row, index) => {
+            const id = body.child.relatives[index].id;
+            const kept = before.find((old) => old.id === id);
+            return kept ? { ...row, phone: kept.phone } : row;
+          },
+        );
         if (kin.length) await tx.insert(relatives).values(kin);
       });
     }
 
-    return Response.json(await snapshot(BRANCH_ID));
+    return Response.json(await snapshot(BRANCH_ID, isOwner));
   } catch (error) {
     return scopeFailure(error) ?? Response.json(
       { error: error instanceof Error ? error.message : "PostgreSQL error" },

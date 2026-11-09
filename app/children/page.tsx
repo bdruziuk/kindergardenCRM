@@ -66,6 +66,8 @@ export default function Page() {
     [staffList, setStaffList] = useState<GroupStaffDto[]>([]),
     [kidsList, setKidsList] = useState<ChildDto[]>([]),
     [branchFee, setBranchFee] = useState(0),
+    /** Власник телефонів батьків не бачить — сервер їх і не надсилає. */
+    [phonesHidden, setPhonesHidden] = useState(false),
     [loading, setLoading] = useState(true),
     [error, setError] = useState<string | null>(null),
     [newKid, setNewKid] = useState({
@@ -106,6 +108,7 @@ export default function Page() {
     children?: ChildDto[];
     monthlyFee?: number;
     staff?: GroupStaffDto[];
+    phonesHidden?: boolean;
     error?: string;
   }) => {
     if (!data.groups || !data.children) {
@@ -115,6 +118,7 @@ export default function Page() {
     setGroupList(data.groups);
     setKidsList(data.children);
     setBranchFee(data.monthlyFee ?? 0);
+    setPhonesHidden(Boolean(data.phonesHidden));
     setStaffList(data.staff ?? []);
     setError(null);
     return true;
@@ -356,8 +360,9 @@ export default function Page() {
                       <div className="relative-cell">
                         <b>{child.relatives[0]?.name ?? "Не вказано"}</b>
                         <small>
-                          {child.relatives[0]?.note ?? "Родич"} ·{" "}
-                          {child.relatives[0]?.phone ?? "—"}
+                          {child.relatives[0]?.note ?? "Родич"}
+                          {!phonesHidden &&
+                            ` · ${child.relatives[0]?.phone ?? "—"}`}
                           {child.relatives.length > 1 &&
                             ` · ще ${child.relatives.length - 1}`}
                         </small>
@@ -482,10 +487,12 @@ export default function Page() {
                     <div>
                       <b>{r.name}</b>
                       <small>
-                        {r.note} · {r.phone}
+                        {phonesHidden ? r.note : `${r.note} · ${r.phone}`}
                       </small>
                     </div>
-                    <button aria-label={`Зателефонувати ${r.name}`}>☎</button>
+                    {!phonesHidden && (
+                      <button aria-label={`Зателефонувати ${r.name}`}>☎</button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -642,6 +649,12 @@ export default function Page() {
                     ＋ Додати родича
                   </button>
                 </div>
+                {phonesHidden && (
+                  <small className="phones-hidden-note">
+                    Номери батьків власнику не показуються. Збережені телефони
+                    лишаються без змін; новому родичу номер можна вписати.
+                  </small>
+                )}
                 {editing.relatives.map((relative, index) => (
                   <div className="relative-row" key={index}>
                     <label>
@@ -680,6 +693,12 @@ export default function Page() {
                         placeholder="Мама, тато, бабуся…"
                       />
                     </label>
+                    {phonesHidden && relative.id ? (
+                      <label>
+                        Телефон
+                        <input value="Приховано" disabled />
+                      </label>
+                    ) : (
                     <label>
                       Телефон
                       <input
@@ -698,6 +717,7 @@ export default function Page() {
                         placeholder="+380"
                       />
                     </label>
+                    )}
                     <button
                       className="remove-relative"
                       type="button"

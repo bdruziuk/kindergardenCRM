@@ -21,6 +21,7 @@ const EMPTY: WaitlistSnapshot = {
   groups: [],
   categories: [],
   summary: { waiting: 0, invited: 0, enrolled: 0, declined: 0, total: 0 },
+  phonesHidden: false,
 };
 
 type Draft = {
@@ -166,10 +167,13 @@ export default function WaitlistPage() {
 
   /** Обов’язковий мінімум заявки — без нього сервер її не прийме ні на
    *  збереження, ні на перенесення. */
+  // Власник телефону в наявній заявці не бачить — там його й не вимагаємо,
+  // сервер лишає збережений.
+  const phoneHidden = data.phonesHidden && Boolean(draft?.id);
   const filled = Boolean(
     draft?.childName.trim() &&
       draft?.parentName.trim() &&
-      draft?.parentPhone.trim(),
+      (phoneHidden || draft?.parentPhone.trim()),
   );
 
   const shown = useMemo(
@@ -455,8 +459,9 @@ export default function WaitlistPage() {
                         <div className="relative-cell">
                           <b>{row.parentName}</b>
                           <small>
-                            {row.parentPhone}
-                            {row.parentEmail ? ` · ${row.parentEmail}` : ""}
+                            {[row.parentPhone, row.parentEmail]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </small>
                         </div>
                       </td>
@@ -593,16 +598,24 @@ export default function WaitlistPage() {
                 placeholder="Мама, тато або опікун"
               />
             </label>
-            <label>
-              Телефон
-              <input
-                value={draft.parentPhone}
-                onChange={(e) =>
-                  setDraft({ ...draft, parentPhone: e.target.value })
-                }
-                placeholder="+380"
-              />
-            </label>
+            {phoneHidden ? (
+              <label>
+                Телефон
+                <input value="Приховано" disabled />
+                <small>Номери батьків власнику не показуються</small>
+              </label>
+            ) : (
+              <label>
+                Телефон
+                <input
+                  value={draft.parentPhone}
+                  onChange={(e) =>
+                    setDraft({ ...draft, parentPhone: e.target.value })
+                  }
+                  placeholder="+380"
+                />
+              </label>
+            )}
             <label className="wide-field">
               Пошта
               <input
