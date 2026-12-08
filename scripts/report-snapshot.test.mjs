@@ -43,21 +43,18 @@ function setup({ closed = null, error = null } = {}) {
   } };
 }
 
-test("Closed report preserves historical staff, names, accrued pay, payouts and balance", async () => {
+// Закритий місяць рахується наживо: ставки й склад у ньому заморожені самим
+// `staffWithAttendance` (див. month-params.test.mjs), тож сьогоднішні ставки й
+// нові люди туди не потрапляють, а виплати, видані після закриття, — так.
+test("Closed report is calculated with the month's frozen rates", async () => {
   const { get, calls } = setup({ closed: { snapshot: { staff: { rows: [
-    { id: 1, name: "Former employee", role: "Original role", salary: 10000, paidOut: { total: 8000 }, remaining: 2000 },
+    { id: 1, name: "Archived row", role: "Original role", salary: 10000, paidOut: { total: 8000 }, remaining: 2000 },
   ] } } } });
   const result = await get();
   assert.equal(result.status, 200);
-  assert.deepEqual(result.body.staff, [{ id: 1, name: "Former employee", role: "Original role", accrued: 10000, paid: 8000, remaining: 2000 }]);
+  assert.deepEqual(result.body.staff, [{ id: 2, name: "New employee", role: "Teacher", accrued: 30000, paid: 5000, remaining: 25000 }]);
   assert.deepEqual(calls.close, [[7, "2026-08"]]);
-  assert.deepEqual(calls.live, [], "Closed periods must not recalculate the current timesheet");
-});
-
-test("Empty closed staff snapshot must not fall back to newly hired employees", async () => {
-  const { get, calls } = setup({ closed: { snapshot: { staff: { rows: [] } } } });
-  assert.deepEqual((await get()).body.staff, []);
-  assert.deepEqual(calls.live, []);
+  assert.deepEqual(calls.live, [[7, "2026-08"]]);
 });
 
 test("Open or reopened month uses current timesheet", async () => {

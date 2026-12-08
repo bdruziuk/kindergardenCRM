@@ -8,24 +8,16 @@ import { childrenWithPayments, paymentsSummary } from "@/lib/queries";
 import { ScopeError, resolveScope, scopeFailure } from "@/lib/scope";
 
 async function snapshot(branchId: number, month: string) {
-  // Закритий місяць віддається таким, яким його зафіксували: перерахунок
-  // сьогоднішньою платою й сьогоднішнім складом дітей показав би не те, що
-  // було насправді.
+  // Закритий місяць рахується з плат і складу дітей на момент закриття
+  // (`lib/month-params.ts`), а не з сьогоднішніх, — тож показує те, що було.
   const closed = await loadClose(branchId, month);
-  if (closed)
-    return {
-      ...(closed.snapshot.payments as object),
-      closed: true,
-      closedAt: closed.closedAt,
-    };
-
   const rows = await childrenWithPayments(branchId, month);
   return {
     month: monthStart(month).slice(0, 7),
     rows,
     summary: paymentsSummary(rows),
-    closed: false,
-    closedAt: null,
+    closed: Boolean(closed),
+    closedAt: closed?.closedAt ?? null,
   };
 }
 

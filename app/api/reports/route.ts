@@ -13,7 +13,6 @@ import {
   type CategoryTotal,
   type ReportMonthDto,
   type ReportsSnapshot,
-  type StaffSnapshot,
   type WaitlistStatus,
   MONTH,
   waitlistStatusValues,
@@ -197,11 +196,9 @@ async function snapshot(
       .groupBy(waitlist.status),
     // Accrued salary needs the timesheet, so it is only affordable for one
     // month; a yearly report reports what was handed over and nothing else.
-    month
-      ? closed
-        ? Promise.resolve(closed.snapshot.staff as StaffSnapshot)
-        : staffWithAttendance(BRANCH_ID, month)
-      : Promise.resolve(null),
+    // Закритий місяць — із замороженими ставками, тож рахувати наживо
+    // безпечно; виплати за нього, видані після закриття, теж потраплять.
+    month ? staffWithAttendance(BRANCH_ID, month) : Promise.resolve(null),
   ]);
 
   // Борг на кінець періоду рахує лише ті виплати, що були зроблені до цієї

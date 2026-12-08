@@ -1,4 +1,4 @@
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   groupStaff,
@@ -40,35 +40,14 @@ export async function GET(request: Request) {
     const { branchId } = await resolveScope(params.get("branch"));
     const month = params.get("month") ?? currentMonth();
     const closed = await loadClose(branchId, month);
-    // Закритий місяць — зі знімка: ставки й склад колективу відтоді змінилися,
-    // і перерахунок показав би не ту зарплату, яку тоді нарахували.
-    if (!closed)
-      return Response.json({
-        ...(await snapshot(branchId, month)),
-        closed: false,
-        closedAt: null,
-      });
-
-    // Фото — не про гроші й не про табель, і знімок його не заморожує: беремо
-    // поточне з бази. Інакше в місяцях, закритих до появи фото (або до того,
-    // як його поставили), замість обличчя назавжди лишалися б ініціали.
-    const frozen = closed.snapshot.staff as { rows?: { id: number }[] };
-    const withPhoto = new Set(
-      (
-        await getDb()
-          .select({ id: staff.id })
-          .from(staff)
-          .where(and(eq(staff.branchId, branchId), isNotNull(staff.photo)))
-      ).map((row) => row.id),
-    );
+    // Закритий місяць рахується так само, як відкритий, але зі ставками й
+    // складом на момент закриття (`lib/month-params.ts`) — тож сьогоднішні
+    // ставки його не зачіпають. Виплати при цьому живі: зарплату за місяць
+    // видають і після його закриття, і вона має бути видна саме тут.
     return Response.json({
-      ...frozen,
-      rows: (frozen.rows ?? []).map((row) => ({
-        ...row,
-        hasPhoto: withPhoto.has(row.id),
-      })),
-      closed: true,
-      closedAt: closed.closedAt,
+      ...(await snapshot(branchId, month)),
+      closed: Boolean(closed),
+      closedAt: closed?.closedAt ?? null,
     });
   } catch (error) {
     return scopeFailure(error) ?? Response.json(

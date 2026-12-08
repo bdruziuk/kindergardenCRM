@@ -633,6 +633,32 @@ export const monthCloses = pgTable(
 );
 
 /**
+ * Ставки й плати місяця, заморожені першим закриттям.
+ *
+ * Окремо від `month_closes` навмисно: відкриття місяця видаляє закриття, а
+ * параметри мають пережити його. Інакше відкритий, щоб дописати день у табель,
+ * місяць перерахувався б сьогоднішніми ставками й «з'їхав».
+ *
+ * `data` — JSON `MonthParams` (див. `lib/month-params.ts`).
+ */
+export const monthParams = pgTable(
+  "month_params",
+  {
+    id: serial("id").primaryKey(),
+    branchId: integer("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "cascade" }),
+    /** Перший день місяця. */
+    month: day("month").notNull(),
+    data: text("data").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [uniqueIndex("idx_month_params_branch_month").on(t.branchId, t.month)],
+);
+
+/**
  * Скільки грошей було в касі на задану дату — те, що неможливо вивести з
  * операцій: до першого запису в системі каса вже була не порожня.
  *

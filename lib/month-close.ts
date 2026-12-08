@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { monthCloses } from "@/db/schema";
+import { loadMonthParams, paramsFromSnapshot, saveMonthParams } from "./month-params";
 import { monthStart } from "./period";
 import { ScopeError } from "./scope";
 
@@ -114,6 +115,10 @@ export async function closeMonth(
     // Той самий ключ, що беруть виплати: поки одна з двох дій у роботі, друга
     // чекає, і знімок не розходиться з тим, що встигли записати.
     await lockFinancialMonth(tx, branchId, month);
+    // Параметри — з тих самих сторінок, що й знімок. Для повторного закриття
+    // вони вже рахувалися із заморожених ставок, тож лишаються тими самими;
+    // додаються хіба що люди, які з'явилися в місяці власними записами.
+    await saveMonthParams(tx, branchId, month, paramsFromSnapshot(snapshot));
     await tx
       .insert(monthCloses)
       .values({
@@ -128,13 +133,23 @@ export async function closeMonth(
   });
 }
 
+/**
+ * Відкриття знімає закриття, але не параметри: відкритий місяць і далі
+ * рахується зі ставок і плат на момент закриття. Місяць, закритий до появи
+ * параметрів, отримує їх зі свого знімка саме тут — поки знімок ще є.
+ */
 export async function openMonth(branchId: number, month: string) {
-  await getDb()
-    .delete(monthCloses)
-    .where(
-      and(
-        eq(monthCloses.branchId, branchId),
-        eq(monthCloses.month, monthStart(month)),
-      ),
-    );
+  await getDb().transaction(async (tx) => {
+    await lockFinancialMonth(tx, branchId, month);
+    const params = await loadMonthParams(branchId, month, tx);
+    if (params) await saveMonthParams(tx, branchId, month, params);
+    await tx
+      .delete(monthCloses)
+      .where(
+        and(
+          eq(monthCloses.branchId, branchId),
+          eq(monthCloses.month, monthStart(month)),
+        ),
+      );
+  });
 }

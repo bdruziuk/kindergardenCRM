@@ -15,11 +15,14 @@ export async function GET(request: Request) {
     const { branchId } = await resolveScope(params.get("branch"));
     const month = params.get("month") ?? currentMonth();
     const closed = await loadClose(branchId, month);
-    return Response.json(
-      closed
-        ? { ...(closed.snapshot.finances as object), closed: true, closedAt: closed.closedAt }
-        : { ...(await snapshot(branchId, month)), closed: false, closedAt: null },
-    );
+    // Закритий місяць — наживо, але із замороженими ставками: каса закритого
+    // місяця змінитися не може (записи з його датами заборонені), а виплати
+    // за нього, видані згодом, мають бути видні в зарплатах цього місяця.
+    return Response.json({
+      ...(await snapshot(branchId, month)),
+      closed: Boolean(closed),
+      closedAt: closed?.closedAt ?? null,
+    });
   } catch (error) {
     return scopeFailure(error) ?? Response.json(
       { error: error instanceof Error ? error.message : "PostgreSQL error" },

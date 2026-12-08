@@ -85,7 +85,8 @@ export function MonthLock({
         <i>🔒</i>
         <span>
           Місяць закритий{closedAt ? ` ${dayLabel(closedAt.slice(0, 10))}` : ""}{" "}
-          — дані збережені такими, якими були тоді, і не змінюються.
+          — ставки й плати зафіксовані на момент закриття. Зарплата, видана за
+          нього пізніше, теж видна тут.
         </span>
         {canManage && (
           <button disabled={busy} onClick={() => send("open")}>
@@ -99,8 +100,8 @@ export function MonthLock({
   return (
     <div className="month-lock">
       <span>
-        Місяць відкритий — усе, що видно, рахується за сьогоднішніми платою та
-        ставками.
+        Місяць відкритий. Якщо його вже закривали, він рахується за платою й
+        ставками на момент закриття, інакше — за сьогоднішніми.
       </span>
       {canManage && (
         <button disabled={asking} onClick={ask}>

@@ -24,6 +24,7 @@ import type {
 } from "./api-schemas";
 import { type MonthInfo, monthInfo, monthStart } from "./period";
 import { initialsOf } from "./format";
+import { loadMonthParams } from "./month-params";
 
 export async function branchFee(branchId: number) {
   const [branch] = await getDb()
@@ -40,7 +41,7 @@ export async function childrenWithPayments(
 ): Promise<ChildPaymentsDto[]> {
   const db = getDb();
   const billingMonth = monthStart(month);
-  const [defaultFee, childRows, paymentRows, dayRows] = await Promise.all([
+  const [defaultFee, childRows, paymentRows, dayRows, params] = await Promise.all([
     branchFee(branchId),
     db
       .select({
@@ -88,14 +89,26 @@ export async function childrenWithPayments(
           eq(children.branchId, branchId),
         ),
       ),
+    loadMonthParams(branchId, month),
   ]);
 
   const daysByChild = new Map(dayRows.map((row) => [row.childId, row.days]));
+  // Місяць, який уже закривали, рахується з плат і складу на момент закриття,
+  // а не з сьогоднішніх: інакше підвищена згодом плата переписала б минуле.
+  const frozen = params?.children;
 
   // Вибуття не скасовує отримані гроші. Лишаємо рядок з історією оплат
   // за цей місяць, але не додаємо вибулим дітям нарахувань у місяцях без оплат.
   const paidChildIds = new Set(paymentRows.map((payment) => payment.childId));
-  return childRows.filter((child) => child.status !== "left" || paidChildIds.has(child.id)).map((child) => {
+  const inMonth = (child: (typeof childRows)[number]) => {
+    if (paidChildIds.has(child.id)) return true;
+    if (!frozen) return child.status !== "left";
+    // Дитина, якої на закритті не було, у минулий місяць не потрапляє.
+    const kept = frozen[child.id];
+    return Boolean(kept && !kept.left);
+  };
+  return childRows.filter(inMonth).map((child) => {
+    const kept = frozen?.[child.id];
     const history = paymentRows
       .filter((payment) => payment.childId === child.id)
       .map((payment) => ({
@@ -113,14 +126,16 @@ export async function childrenWithPayments(
             }
           : null,
       }));
-    const daily = child.feeMode === "daily";
+    const feeMode = kept?.feeMode ?? child.feeMode;
+    const dailyRate = kept?.dailyRate ?? child.dailyRate;
+    const daily = feeMode === "daily";
     // Поки дні не внесли, рядка немає — і нараховувати нема з чого. Нуль тут
     // означає саме «ще не рахували», а не «відходила нуль днів»: різницю
     // видно за `days`, яке лишається null.
     const days = daily ? daysByChild.get(child.id) ?? null : null;
     const fee = daily
-      ? Math.round((days ?? 0) * child.dailyRate * 100) / 100
-      : child.customFee ?? defaultFee;
+      ? Math.round((days ?? 0) * dailyRate * 100) / 100
+      : kept?.fee ?? child.customFee ?? defaultFee;
     const paid = history.filter((payment) => payment.purpose !== "entrance").reduce((sum, payment) => sum + payment.amount, 0);
     const entrancePaid = history.filter((payment) => payment.purpose === "entrance").reduce((sum, payment) => sum + payment.amount, 0);
     return {
@@ -137,11 +152,11 @@ export async function childrenWithPayments(
         : paid < fee
           ? "Частково"
           : "Сплачено") as ChildPaymentsDto["status"],
-      feeMode: child.feeMode,
-      dailyRate: child.dailyRate,
+      feeMode,
+      dailyRate,
       days,
       history,
-      left: child.status === "left",
+      left: kept ? kept.left : child.status === "left",
     };
   });
 }
@@ -168,10 +183,10 @@ export async function staffWithAttendance(
   month: string,
 ): Promise<{ info: MonthInfo; rows: StaffRowDto[] }> {
   const db = getDb();
-  const info = monthInfo(month);
-  const firstDay = `${info.month}-01`;
+  const calendarInfo = monthInfo(month);
+  const firstDay = `${calendarInfo.month}-01`;
 
-  const [staffRows, attendanceRows, lessonRows, yearLeave, payoutRows, deductionRows] =
+  const [currentStaff, attendanceRows, lessonRows, yearLeave, payoutRows, deductionRows, params] =
     await Promise.all([
     db
       .select({
@@ -233,12 +248,30 @@ export async function staffWithAttendance(
       .select()
       .from(staffDeductions)
       .where(eq(staffDeductions.month, firstDay)),
+    loadMonthParams(branchId, month),
   ]);
+
+  // Місяць, який уже закривали, рахується зі ставок, типу оплати й робочих
+  // днів на момент закриття. Сьогоднішні ставки його не стосуються: інакше
+  // відкритий, щоб дописати день, місяць перерахувався б наново цілком.
+  // Табель, заняття, вирахування й виплати беруться з бази як є — вони й так
+  // прив'язані до місяця, а виплати за нього можуть з'являтися й після закриття.
+  const frozen = params?.staff;
+  const info: MonthInfo =
+    params && params.workdays > 0
+      ? { ...calendarInfo, workdays: params.workdays }
+      : calendarInfo;
+  const staffRows = currentStaff.map((person) => {
+    const kept = frozen?.[person.id];
+    return kept ? { ...person, ...kept } : person;
+  });
 
   const rows = staffRows
     .filter(
       (person) =>
-        person.active ||
+        // Хто на закритті не працював (або ще не працював), у минулий місяць
+        // потрапляє лише тоді, коли має там власні записи.
+        (frozen ? frozen[person.id]?.active === true : person.active) ||
         attendanceRows.some((row) => row.staffId === person.id) ||
         lessonRows.some((row) => row.staffId === person.id) ||
         payoutRows.some((row) => row.staffId === person.id) ||

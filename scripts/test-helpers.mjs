@@ -12,10 +12,23 @@ export function load(relative, mocks = {}) {
   }).outputText;
   const loaded = { exports: {} };
   new Function("require", "module", "exports", source)(
-    (name) => Object.hasOwn(mocks, name) ? mocks[name] : require(name),
+    (name) => Object.hasOwn(mocks, name) ? mocks[name]
+      : name === "./month-params" ? monthParamsFor(mocks)
+      : require(name),
     loaded, loaded.exports,
   );
   return loaded.exports;
+}
+// Заморожені параметри місяця читаються з тієї самої бази, що й решта модуля,
+// тож підставляється справжній модуль поверх його ж підмін — без заглушки, яка
+// мовчки вдавала б, що параметрів немає.
+function monthParamsFor(mocks) {
+  return load("lib/month-params.ts", {
+    "drizzle-orm": mocks["drizzle-orm"] ?? {},
+    "@/db": mocks["@/db"] ?? {},
+    "@/db/schema": mocks["@/db/schema"] ?? {},
+    "./period": mocks["./period"] ?? { monthStart: (month) => `${month.slice(0, 7)}-01` },
+  });
 }
 export const schemas = load("lib/api-schemas.ts");
 // Гроші й правила боргу — справжні модулі: підміняти їх заглушками означало б
@@ -51,12 +64,14 @@ const columns = {
   transactions: ["direction", "id", "branchId", "occurredAt", "amount", "category", "method", "note"],
   cashOpeningBalances: ["id", "branchId", "method", "amount", "asOf", "note", "createdBy"],
   monthCloses: ["id", "branchId", "month", "data", "closedAt"],
+  monthParams: ["id", "branchId", "month", "data", "updatedAt"],
   branches: ["id", "kindergartenId", "monthlyFee"],
   children: ["id", "branchId", "groupId", "fullName", "customFee", "feeMode", "dailyRate", "status", "birthDate", "enrolledAt", "leftAt"],
   childMonthDays: ["id", "childId", "month", "days"],
   groups: ["id", "branchId", "name", "ageRange", "icon", "color"],
   relatives: ["id", "childId", "fullName", "relation", "phone", "email"],
-  staff: ["id", "branchId", "fullName", "role", "active"],
+  staff: ["id", "branchId", "fullName", "role", "active", "phone", "birthDate", "salaryType", "monthlyRate", "dailyRate", "lessonRate", "vacationQuota", "dayOffQuota"],
+  staffDeductions: ["id", "staffId", "month", "amount", "note"],
   lessons: ["id", "staffId", "workDate", "note"],
   staffAttendance: ["id", "staffId", "workDate", "kind"],
   groupStaff: ["groupId", "staffId"],
@@ -107,6 +122,7 @@ export function database(data) {
       for: () => chain,
       groupBy: () => chain,
       onConflictDoUpdate: (next) => { conflict = next; return chain; },
+      onConflictDoNothing: () => chain,
       innerJoin: (next, on) => { joins.push({ next, on, left: false }); return chain; },
       leftJoin: (next, on) => { joins.push({ next, on, left: true }); return chain; },
       then(resolve, reject) {
